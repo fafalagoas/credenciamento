@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Portaria | Credenciamento FAF</title>
+<link rel="icon" href="https://gerador-artes.vercel.app/assets/logos/faf.png">
+<style>
+@font-face{font-family:Prometo;src:url(https://gerador-artes.vercel.app/fonts/prometo/Prometo-Regular.ttf) format("truetype");font-weight:400;font-display:swap}
+@font-face{font-family:Prometo;src:url(https://gerador-artes.vercel.app/fonts/prometo/Prometo-Bold.ttf) format("truetype");font-weight:700;font-display:swap}
+@font-face{font-family:Prometo;src:url(https://gerador-artes.vercel.app/fonts/prometo/Prometo-Black.ttf) format("truetype");font-weight:900;font-display:swap}
+:root{--verde:#00873F;--verde-forte:#006E33;--verde-texto:#007A39;--bg:#F7F8F9;--card:#fff;--ink:#221E1F;--muted:#55575B;--soft:#F1F2F4;--line:#E4E6EA;--vermelho:#C8102E;--ok-bg:#E1F3EA;--ring:#005BAB}
+@media (prefers-color-scheme:dark){:root{--bg:#0B0C0E;--card:#131417;--ink:#F4F4F5;--muted:#A6A8AD;--soft:#1A1B1F;--line:#2A2C31;--verde-texto:#2ECC7A;--vermelho:#FF5A6E;--ok-bg:#16352A;--ring:#4C9FE0;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Prometo,"Helvetica Neue",Arial,sans-serif}
+header{background:#fff;border-bottom:4px solid var(--verde);padding:10px 16px;display:flex;align-items:center;gap:12px}
+header img{height:38px}header b{color:#221E1F}header .sair{margin-left:auto}
+main{max-width:600px;margin:auto;padding:14px 14px 60px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-top:12px}
+label{display:block;font-weight:700;font-size:14px;margin:10px 0 6px}
+input,select{width:100%;padding:12px;border:1px solid var(--line);border-radius:9px;background:var(--bg);font:inherit;color:inherit}
+.btn{border:0;border-radius:10px;padding:12px 16px;font:inherit;font-weight:700;cursor:pointer;background:var(--verde);color:#fff}
+.btn.sec{background:var(--soft);color:var(--ink);border:1px solid var(--line);padding:8px 12px;font-size:14px}
+.btn:disabled{opacity:.5}
+.meta{color:var(--muted);font-size:14px}
+.err{color:var(--vermelho);font-weight:700;font-size:14px;margin-top:8px}
+.pessoa{display:flex;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+.pessoa .foto{width:64px;height:80px;border-radius:8px;background:var(--soft);flex:none;object-fit:cover;display:grid;place-items:center;font-size:11px;color:var(--muted);text-align:center}
+.pessoa .dados{flex:1;min-width:0}
+.pill{background:var(--ok-bg);color:var(--verde-texto);font-weight:700;font-size:13px;padding:5px 10px;border-radius:99px;white-space:nowrap}
+:focus-visible{outline:3px solid var(--ring);outline-offset:2px}
+</style>
+</head>
+<body>
+<header><img src="https://gerador-artes.vercel.app/assets/logos/faf.png" alt="FAF"><b>Portaria</b><span class="sair" id="sair"></span></header>
+<main id="app"><p class="meta">Carregando…</p></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+const SUPABASE_URL = 'https://velguljjckaolxquzidr.supabase.co';
+const SUPABASE_CHAVE = 'sb_publishable_cAeiVdDPrSCzeLiC3GhErQ_IE3OP6CZ';
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_CHAVE);
+const app = document.getElementById('app');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const hora = iso => new Date(iso).toLocaleTimeString('pt-BR', { timeZone: 'America/Maceio', hour: '2-digit', minute: '2-digit' });
+let jogos = [], jogoAtual = '', lista = [], fotos = {};
+
+async function rpc(fn, args) { const { data, error } = await sb.rpc(fn, args); if (error) throw new Error(error.message); return data; }
+
+function telaLogin(msg) {
+  document.getElementById('sair').innerHTML = '';
+  app.innerHTML = `<form id="login" class="card"><b>Entrar</b><p class="meta">Acesso da equipe de portaria.</p>
+    <label for="email">E-mail</label><input id="email" type="email" autocomplete="username">
+    <label for="senha">Senha</label><input id="senha" type="password" autocomplete="current-password">
+    <div class="err" role="alert" id="erro">${esc(msg || '')}</div><button class="btn" style="width:100%;margin-top:12px">Entrar</button></form>`;
+  document.getElementById('login').onsubmit = async e => {
+    e.preventDefault();
+    const { error } = await sb.auth.signInWithPassword({ email: document.getElementById('email').value.trim(), password: document.getElementById('senha').value });
+    if (error) return document.getElementById('erro').textContent = 'E-mail ou senha incorretos.';
+    iniciar();
+  };
+}
+
+async function iniciar() {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return telaLogin();
+  let papel = null; try { papel = await rpc('cred_meu_papel'); } catch (e) {}
+  if (!['portaria', 'aprovador'].includes(papel)) { await sb.auth.signOut(); return telaLogin('Sua conta não tem acesso à portaria.'); }
+  document.getElementById('sair').innerHTML = '<button class="btn sec" id="btnSair">Sair</button>';
+  document.getElementById('btnSair').onclick = async () => { await sb.auth.signOut(); telaLogin(); };
+  jogos = await rpc('cred_portaria_jogos');
+  if (!jogos.length) { app.innerHTML = '<div class="card">Nenhum jogo entre ontem e os próximos 7 dias.</div>'; return; }
+  const hoje = new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Maceio' });
+  jogoAtual = (jogos.find(j => j.data === hoje) || jogos[0]).id;
+  app.innerHTML = `<div class="card"><label for="jogo" style="margin-top:0">Jogo</label>
+    <select id="jogo">${jogos.map(j => `<option value="${esc(j.id)}">${esc(j.data)} ${esc(j.hora)} · ${esc(j.mandante)} x ${esc(j.visitante)}</option>`).join('')}</select>
+    <label for="busca">Buscar por nome ou veículo</label><input id="busca" type="search" autocomplete="off">
+    <p class="meta" id="resumo"></p></div><div class="card" id="lista"><p class="meta">Carregando…</p></div>`;
+  document.getElementById('jogo').value = jogoAtual;
+  document.getElementById('jogo').onchange = e => { jogoAtual = e.target.value; carregar(); };
+  document.getElementById('busca').oninput = desenhar;
+  carregar();
+}
+
+async function carregar() {
+  document.getElementById('lista').innerHTML = '<p class="meta">Carregando…</p>';
+  try { lista = await rpc('cred_portaria_lista', { p_match: jogoAtual }); }
+  catch (e) { document.getElementById('lista').innerHTML = '<p class="err">Não foi possível carregar a lista.</p>'; return; }
+  const caminhos = lista.map(a => a.selfiePath).filter(Boolean).filter(c => !fotos[c]);
+  if (caminhos.length) {
+    const { data } = await sb.storage.from('credenciamento-fotos').createSignedUrls(caminhos, 3600);
+    (data || []).forEach(l => { if (l.signedUrl) fotos[l.path] = l.signedUrl; });
+  }
+  desenhar();
+}
+
+function desenhar() {
+  const q = (document.getElementById('busca').value || '').toLowerCase();
+  const vis = lista.filter(a => (a.nome + ' ' + (a.veiculo || '')).toLowerCase().includes(q));
+  document.getElementById('resumo').textContent = `${lista.filter(a => a.entrada).length} de ${lista.length} credenciados já entraram.`;
+  document.getElementById('lista').innerHTML = vis.map(a => `<div class="pessoa">
+      ${a.selfiePath && fotos[a.selfiePath] ? `<img class="foto" src="${esc(fotos[a.selfiePath])}" alt="Foto de ${esc(a.nome)}">` : '<div class="foto">sem foto</div>'}
+      <div class="dados"><b>${esc(a.nome)}</b><br><span class="meta">${esc(a.funcao || '')} · ${esc(a.veiculo || '')}<br>${esc(a.protocolo)}</span></div>
+      ${a.entrada ? `<span class="pill">Entrou ${esc(hora(a.entrada))}</span>` : `<button class="btn" data-id="${esc(a.inscricaoId)}">Entrada</button>`}
+    </div>`).join('') || '<p class="meta">Nenhum credenciado aprovado para este jogo.</p>';
+}
+
+document.addEventListener('click', async e => {
+  const b = e.target.closest('button[data-id]'); if (!b) return;
+  b.disabled = true; b.textContent = '…';
+  try {
+    const r = await rpc('cred_portaria_checkin', { p_inscricao: b.dataset.id, p_match: jogoAtual });
+    if (!r.ok) alert(r.erro);
+  } catch (err) { alert('Falha de conexão. Tente de novo.'); }
+  carregar();
+});
+
+sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_OUT') telaLogin(); });
+iniciar();
+</script>
+</body>
+</html>
