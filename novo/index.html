@@ -36,6 +36,9 @@ h1{font-weight:900;font-size:clamp(26px,4vw,36px);line-height:1.1;margin:0 0 6px
 .rotulo{display:inline-block;font-size:12px;font-weight:700;color:var(--verde-texto);margin-bottom:6px}
 .rodape{border-top:1px solid var(--line);background:var(--soft);padding:12px 16px;display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:52px}
 .encerrado{color:var(--muted);font-weight:700;font-size:14px}
+.rodada{margin:30px 0 0;font-size:20px;font-weight:900;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.rodada .meta{font-weight:400;font-size:14px}
+.rodada+.grade{margin-top:12px}
 .btn{border:0;border-radius:8px;padding:10px 16px;font:inherit;font-weight:700;cursor:pointer;background:var(--verde);color:#fff}
 .btn:hover{background:var(--verde-forte)}
 .btn:disabled{opacity:.5;cursor:wait}
@@ -142,23 +145,31 @@ function competicoes(g){
   </article>`; }).join('')}</div>`;
 }
 
+const quando = p => p.data ? `${esc(p.data)} às ${esc(p.hora || 'horário a definir')}` : `Data prevista: ${esc(p.dataPrevista || 'a definir')}`;
+const onde = p => esc(p.local || 'Local a definir');
+const nomeRodada = r => r ? `${esc(r)} rodada` : 'Jogos';
+function cartao(p){
+  return `<article class="jogo">
+    <div class="corpo"><span class="rotulo">${esc(p.jogo)}</span>
+      <div class="escudos">${escudo(p.escudoMandante, p.mandante)}<span class="x">×</span>${escudo(p.escudoVisitante, p.visitante)}</div>
+      <div class="confronto">${esc(p.mandante)} x ${esc(p.visitante)}</div>
+      <div class="meta">${onde(p)}</div>
+      <div class="meta">${quando(p)}</div></div>
+    <div class="rodape">${p.aberta ? `<span class="meta">Inscrições abertas</span><button class="btn" data-ir="${esc(p.id)}">+ Credenciar</button>` : `<span class="encerrado">${p.data ? 'Encerrado' : 'Em breve'}</span>`}</div>
+  </article>`;
+}
 function grade(){
   const lista = partidas.filter(p => grupoAtual === null || chaveGrupo(p) === grupoAtual);
   const varias = grupos().length > 1;
   const comp = lista[0] ? lista[0].competicao : 'Credenciamento de imprensa';
   app.innerHTML = `${varias ? '<button class="link" data-competicoes>‹ Todas as competições</button>' : ''}<h1>${esc(comp).replace(/-/g, "\u2011")}</h1>
   <p class="meta">Credenciamento de imprensa. Escolha a partida para solicitar sua credencial.</p>
-  <div class="grade">${lista.map(p => `<article class="jogo">
-    <div class="corpo"><span class="rotulo">${esc(p.jogo)}</span>
-      <div class="escudos">${escudo(p.escudoMandante, p.mandante)}<span class="x">×</span>${escudo(p.escudoVisitante, p.visitante)}</div>
-      <div class="confronto">${esc(p.mandante)} x ${esc(p.visitante)}</div>
-      <div class="meta">${esc(p.local)}</div>
-      <div class="meta">${esc(p.data)} às ${esc(p.hora)}</div></div>
-    <div class="rodape">${p.aberta ? `<span class="meta">Inscrições abertas</span><button class="btn" data-ir="${esc(p.id)}">+ Credenciar</button>` : `<span class="encerrado">Encerrado</span>`}</div>
-  </article>`).join('')}</div>`;
+  ${[...new Set(lista.map(p => p.rodada || ''))].map(r => { const js = lista.filter(p => (p.rodada || '') === r);
+    return `<h2 class="rodada">${nomeRodada(r)}${js[0].dataPrevista && !js.some(p => p.data) ? `<span class="meta">Data prevista: ${esc(js[0].dataPrevista)}</span>` : ''}</h2>
+    <div class="grade">${js.map(cartao).join('')}</div>`; }).join('')}`;
 }
 
-const ROTULOS = {cpf: 'CPF', telefone: 'celular', associacao: 'credencial de associação', fotoCredencial: 'foto da credencial', selfie: 'foto do rosto', funcao: 'função', veiculo: 'veículo', tipo: 'tipo de veículo'};
+const ROTULOS = {cpf: 'CPF', telefone: 'celular', associacao: 'credencial de associação', fotoCredencial: 'foto da credencial', selfie: 'foto do rosto', funcao: 'função', veiculo: 'veículo', tipo: 'colete'};
 let campos = [];
 const usa = c => campos.includes(c);
 const caixaFoto = (qual, titulo, ajuda, captura) => `<label for="arq-${qual}">${titulo}</label>
@@ -170,7 +181,7 @@ const caixaFoto = (qual, titulo, ajuda, captura) => `<label for="arq-${qual}">${
 function formulario(idInicial){
   const inicial = partidas.find(p => p.id === idInicial);
   campos = inicial.campos || [];
-  const abertas = partidas.filter(p => p.aberta && chaveGrupo(p) === chaveGrupo(inicial));
+  const abertas = partidas.filter(p => p.aberta && chaveGrupo(p) === chaveGrupo(inicial) && (p.rodada || '') === (inicial.rodada || ''));
   const dadosAviso = ['nome', 'e-mail'].concat(campos.map(c => ROTULOS[c])).join(', ');
   fotos.selfie = ''; fotos.credencial = '';
   app.innerHTML = `<button class="link" data-voltar>‹ Voltar aos jogos</button>
@@ -178,10 +189,10 @@ function formulario(idInicial){
   <p class="meta">${esc(inicial.competicao)}. A FAF analisa o pedido e responde por e-mail.</p>
   <form id="f" class="card" novalidate>
     <input type="text" id="site" name="site" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0">
-    <label style="margin-top:0">Partidas que você vai cobrir</label>
+    <label style="margin-top:0">Partidas que você vai cobrir · ${nomeRodada(inicial.rodada)}</label><p class="meta" style="margin:-2px 0 8px">Marque outros jogos da mesma rodada para se credenciar em mais de um.</p>
     ${abertas.map(p => `<label class="check"><input type="checkbox" name="partida" value="${esc(p.id)}" ${p.id === idInicial ? 'checked' : ''}>
       <span class="mini">${escudo(p.escudoMandante, p.mandante)}${escudo(p.escudoVisitante, p.visitante)}</span>
-      <span><b>${esc(p.jogo)}: ${esc(p.mandante)} x ${esc(p.visitante)}</b><br><span class="meta">${esc(p.data)} às ${esc(p.hora)} · ${esc(p.local)}</span></span></label>`).join('')}
+      <span><b>${esc(p.mandante)} x ${esc(p.visitante)}</b><br><span class="meta">${quando(p)} · ${onde(p)}</span></span></label>`).join('')}
     ${usa('selfie') ? caixaFoto('selfie', 'Foto do rosto', 'Rosto de frente, sem óculos escuros ou boné. Usada só para conferir sua identidade na entrada do estádio.', 'user') : ''}
     <div class="campos">
       <div><label for="nome">Nome completo</label><input type="text" id="nome" autocomplete="name"></div>
@@ -191,7 +202,7 @@ function formulario(idInicial){
       ${usa('telefone') ? '<div><label for="telefone">Celular / WhatsApp</label><input type="tel" id="telefone" autocomplete="tel" placeholder="(82) 9 0000-0000"></div>' : ''}
       ${usa('funcao') ? `<div><label for="funcao">Função</label><select id="funcao"><option value="">Selecione</option>${['Fotógrafo','Repórter','Cinegrafista','Narrador','Comentarista','Produtor','Técnico','Páginas/Influenciador','Comunicação/Clube'].map(x=>`<option>${x}</option>`).join('')}</select></div>` : ''}
       ${usa('veiculo') ? '<div><label for="veiculo">Veículo de comunicação (ou @ do perfil)</label><input type="text" id="veiculo"></div>' : ''}
-      ${usa('tipo') ? `<div><label for="tipo">Tipo de veículo / colete</label><select id="tipo"><option value="">Selecione</option>${['Foto','TV','Rádio','Jornal/Portal','Influencer','Clube'].map(x=>`<option>${x}</option>`).join('')}</select></div>` : ''}
+      ${usa('tipo') ? `<div><label for="tipo">Colete</label><select id="tipo"><option value="">Selecione</option>${['Rádio','TV','Foto','Imprensa','Staff','Clube'].map(x=>`<option>${x}</option>`).join('')}</select></div>` : ''}
       ${usa('associacao') ? '<div><label for="associacao">Credencial de associação com número</label><input type="text" id="associacao" placeholder="Ex.: ACDA 0000 (ACEA, ARFOC, ACDA)"></div>' : ''}
     </div>
     ${usa('fotoCredencial') ? caixaFoto('credencial', 'Foto da credencial de associação', 'Foto legível da sua credencial atual, frente com nome e número.', 'environment') : ''}
