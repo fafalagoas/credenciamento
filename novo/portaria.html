@@ -30,6 +30,9 @@ input,select{width:100%;padding:12px;border:1px solid var(--line);border-radius:
 .pessoa .dados{flex:1;min-width:0}
 .colete{display:inline-block;font-size:12px;font-weight:700;padding:2px 8px;border-radius:99px;background:var(--soft);border:1px solid var(--line);vertical-align:1px}
 .pill{background:var(--ok-bg);color:var(--verde-texto);font-weight:700;font-size:13px;padding:5px 10px;border-radius:99px;white-space:nowrap}
+.pill.saiu{background:var(--soft);color:var(--muted);border:1px solid var(--line)}
+.estado{display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex:none}
+.btn.saida{background:var(--card);color:var(--ink);border:2px solid var(--ink);padding:9px 14px}
 :focus-visible{outline:3px solid var(--ring);outline-offset:2px}
 </style>
 </head>
@@ -67,7 +70,7 @@ async function iniciar() {
   if (!session) return telaLogin();
   let papel = null; try { papel = await rpc('cred_meu_papel'); } catch (e) {}
   if (!['portaria', 'aprovador'].includes(papel)) { await sb.auth.signOut(); return telaLogin('Sua conta não tem acesso à portaria.'); }
-  document.getElementById('sair').innerHTML = '<button class="btn sec" id="btnSair">Sair</button>';
+  document.getElementById('sair').innerHTML = '<button class="btn sec" id="btnSair">Sair da conta</button>';
   document.getElementById('btnSair').onclick = async () => { await sb.auth.signOut(); telaLogin(); };
   jogos = await rpc('cred_portaria_jogos');
   if (!jogos.length) { app.innerHTML = '<div class="card">Nenhum jogo entre ontem e os próximos 7 dias.</div>'; return; }
@@ -103,19 +106,24 @@ function desenhar() {
   const colete = document.getElementById('colete').value;
   const doColete = lista.filter(a => !colete || a.colete === colete);
   const vis = doColete.filter(a => (a.nome + ' ' + (a.veiculo || '')).toLowerCase().includes(q));
-  document.getElementById('resumo').textContent = `${doColete.filter(a => a.entrada).length} de ${doColete.length} credenciados${colete ? ' com colete ' + colete : ''} já entraram.`;
+  const chegaram = doColete.filter(a => a.entrada).length, sairam = doColete.filter(a => a.saida).length;
+  document.getElementById('resumo').textContent = `${doColete.length} credenciados${colete ? ' com colete ' + colete : ''}: ${chegaram} chegaram, ${sairam} saíram, ${chegaram - sairam} com colete agora.`;
   document.getElementById('lista').innerHTML = vis.map(a => `<div class="pessoa">
       ${a.selfiePath && fotos[a.selfiePath] ? `<img class="foto" src="${esc(fotos[a.selfiePath])}" alt="Foto de ${esc(a.nome)}">` : '<div class="foto">sem foto</div>'}
       <div class="dados"><b>${esc(a.nome)}</b> ${a.colete ? `<span class="colete">${esc(a.colete)}</span>` : ''}<br><span class="meta">${esc(a.funcao || '')} · ${esc(a.veiculo || '')}<br>${esc(a.protocolo)}</span></div>
-      ${a.entrada ? `<span class="pill">Entrou ${esc(hora(a.entrada))}</span>` : `<button class="btn" data-id="${esc(a.inscricaoId)}">Entrada</button>`}
+      <div class="estado">${a.saida ? `<span class="pill saiu">Saiu ${esc(hora(a.saida))}</span><span class="meta">chegou ${esc(hora(a.entrada))}</span>`
+        : a.entrada ? `<span class="pill">Chegou ${esc(hora(a.entrada))}</span><button class="btn saida" data-acao="saiu" data-id="${esc(a.inscricaoId)}">Saiu</button>`
+        : `<button class="btn" data-acao="chegou" data-id="${esc(a.inscricaoId)}">Chegou</button>`}</div>
     </div>`).join('') || `<p class="meta">Nenhum credenciado aprovado${colete ? ' com colete ' + esc(colete) : ''} para este jogo.</p>`;
 }
 
 document.addEventListener('click', async e => {
   const b = e.target.closest('button[data-id]'); if (!b) return;
+  const saida = b.dataset.acao === 'saiu';
+  if (saida) { const a = lista.find(x => x.inscricaoId === b.dataset.id); if (!confirm(`Confirmar devolução do colete de ${a ? a.nome : 'credenciado'}?`)) return; }
   b.disabled = true; b.textContent = '…';
   try {
-    const r = await rpc('cred_portaria_checkin', { p_inscricao: b.dataset.id, p_match: jogoAtual });
+    const r = await rpc(saida ? 'cred_portaria_saida' : 'cred_portaria_checkin', { p_inscricao: b.dataset.id, p_match: jogoAtual });
     if (!r.ok) alert(r.erro);
   } catch (err) { alert('Falha de conexão. Tente de novo.'); }
   carregar();
