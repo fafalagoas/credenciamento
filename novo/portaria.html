@@ -28,6 +28,7 @@ input,select{width:100%;padding:12px;border:1px solid var(--line);border-radius:
 .pessoa{display:flex;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
 .pessoa .foto{width:64px;height:80px;border-radius:8px;background:var(--soft);flex:none;object-fit:cover;display:grid;place-items:center;font-size:11px;color:var(--muted);text-align:center}
 .pessoa .dados{flex:1;min-width:0}
+.colete{display:inline-block;font-size:12px;font-weight:700;padding:2px 8px;border-radius:99px;background:var(--soft);border:1px solid var(--line);vertical-align:1px}
 .pill{background:var(--ok-bg);color:var(--verde-texto);font-weight:700;font-size:13px;padding:5px 10px;border-radius:99px;white-space:nowrap}
 :focus-visible{outline:3px solid var(--ring);outline-offset:2px}
 </style>
@@ -74,11 +75,14 @@ async function iniciar() {
   jogoAtual = (jogos.find(j => j.data === hoje) || jogos[0]).id;
   app.innerHTML = `<div class="card"><label for="jogo" style="margin-top:0">Jogo</label>
     <select id="jogo">${jogos.map(j => `<option value="${esc(j.id)}">${esc(j.data)} ${esc(j.hora)} · ${esc(j.mandante)} x ${esc(j.visitante)}</option>`).join('')}</select>
+    <label for="colete">Colete</label>
+    <select id="colete"><option value="">Todos os coletes</option>${['Rádio','TV','Foto','Imprensa','Staff','Clube'].map(c => `<option>${c}</option>`).join('')}</select>
     <label for="busca">Buscar por nome ou veículo</label><input id="busca" type="search" autocomplete="off">
     <p class="meta" id="resumo"></p></div><div class="card" id="lista"><p class="meta">Carregando…</p></div>`;
   document.getElementById('jogo').value = jogoAtual;
   document.getElementById('jogo').onchange = e => { jogoAtual = e.target.value; carregar(); };
   document.getElementById('busca').oninput = desenhar;
+  document.getElementById('colete').onchange = desenhar;
   carregar();
 }
 
@@ -96,13 +100,15 @@ async function carregar() {
 
 function desenhar() {
   const q = (document.getElementById('busca').value || '').toLowerCase();
-  const vis = lista.filter(a => (a.nome + ' ' + (a.veiculo || '')).toLowerCase().includes(q));
-  document.getElementById('resumo').textContent = `${lista.filter(a => a.entrada).length} de ${lista.length} credenciados já entraram.`;
+  const colete = document.getElementById('colete').value;
+  const doColete = lista.filter(a => !colete || a.colete === colete);
+  const vis = doColete.filter(a => (a.nome + ' ' + (a.veiculo || '')).toLowerCase().includes(q));
+  document.getElementById('resumo').textContent = `${doColete.filter(a => a.entrada).length} de ${doColete.length} credenciados${colete ? ' com colete ' + colete : ''} já entraram.`;
   document.getElementById('lista').innerHTML = vis.map(a => `<div class="pessoa">
       ${a.selfiePath && fotos[a.selfiePath] ? `<img class="foto" src="${esc(fotos[a.selfiePath])}" alt="Foto de ${esc(a.nome)}">` : '<div class="foto">sem foto</div>'}
-      <div class="dados"><b>${esc(a.nome)}</b><br><span class="meta">${esc(a.funcao || '')} · ${esc(a.veiculo || '')}<br>${esc(a.protocolo)}</span></div>
+      <div class="dados"><b>${esc(a.nome)}</b> ${a.colete ? `<span class="colete">${esc(a.colete)}</span>` : ''}<br><span class="meta">${esc(a.funcao || '')} · ${esc(a.veiculo || '')}<br>${esc(a.protocolo)}</span></div>
       ${a.entrada ? `<span class="pill">Entrou ${esc(hora(a.entrada))}</span>` : `<button class="btn" data-id="${esc(a.inscricaoId)}">Entrada</button>`}
-    </div>`).join('') || '<p class="meta">Nenhum credenciado aprovado para este jogo.</p>';
+    </div>`).join('') || `<p class="meta">Nenhum credenciado aprovado${colete ? ' com colete ' + esc(colete) : ''} para este jogo.</p>`;
 }
 
 document.addEventListener('click', async e => {
