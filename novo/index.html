@@ -64,6 +64,9 @@ input[type=text],input[type=email],input[type=tel],select{width:100%;padding:12p
 details.priv{margin-top:18px;border:1px solid var(--line);border-radius:8px;padding:12px 14px;background:var(--soft)}
 details.priv summary{cursor:pointer;font-weight:700;font-size:14px}
 details.priv p{font-size:13px;color:var(--muted);margin:8px 0}
+.cpf-box{border:1px solid var(--line);background:var(--soft);border-radius:10px;padding:14px;margin:14px 0 4px}
+.cpf-box .linha{display:flex;gap:8px;margin-top:8px}.cpf-box .linha input{flex:1}
+.cpf-box .ok{color:var(--verde-texto);font-weight:700}
 :focus-visible{outline:3px solid var(--ring);outline-offset:2px}
 </style>
 </head>
@@ -170,7 +173,8 @@ function grade(){
 }
 
 const ROTULOS = {cpf: 'CPF', telefone: 'celular', associacao: 'credencial de associação', fotoCredencial: 'foto da credencial', selfie: 'foto do rosto', funcao: 'função', veiculo: 'veículo', tipo: 'colete'};
-let campos = [];
+let campos = [], perfil = null;
+const chamarPerfil = corpo => fetch(SUPABASE_URL + '/functions/v1/cred-perfil', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SUPABASE_CHAVE }, body: JSON.stringify(corpo) }).then(r => r.json()).catch(() => ({ ok: false, erro: 'Falha de conexão. Preencha manualmente.' }));
 const usa = c => campos.includes(c);
 const caixaFoto = (qual, titulo, ajuda, captura) => `<label for="arq-${qual}">${titulo}</label>
     <div class="foto"><div class="quadro" id="previa-${qual}">Sem foto</div>
@@ -193,6 +197,11 @@ function formulario(idInicial){
     ${abertas.map(p => `<label class="check"><input type="checkbox" name="partida" value="${esc(p.id)}" ${p.id === idInicial ? 'checked' : ''}>
       <span class="mini">${escudo(p.escudoMandante, p.mandante)}${escudo(p.escudoVisitante, p.visitante)}</span>
       <span><b>${esc(p.mandante)} x ${esc(p.visitante)}</b><br><span class="meta">${quando(p)} · ${onde(p)}</span></span></label>`).join('')}
+    ${usa('cpf') ? `<div class="cpf-box" id="blocoCpf"><b>Já se credenciou antes?</b>
+      <p class="meta" style="margin:4px 0 0">Digite seu CPF: enviamos um código para o e-mail do seu cadastro e o formulário se preenche sozinho.</p>
+      <div class="linha"><input type="text" id="cpfBusca" inputmode="numeric" placeholder="000.000.000-00" aria-label="CPF"><button type="button" class="btn sec" id="btnCodigo">Receber código</button></div>
+      <div id="passoCodigo"></div>
+      <button type="button" class="link" id="manual" style="margin:10px 0 0">Prefiro preencher manualmente</button></div>` : ''}
     ${usa('selfie') ? caixaFoto('selfie', 'Foto do rosto', 'Rosto de frente, sem óculos escuros ou boné. Usada só para conferir sua identidade na entrada do estádio.', 'user') : ''}
     <div class="campos">
       <div><label for="nome">Nome completo</label><input type="text" id="nome" autocomplete="name"></div>
@@ -212,13 +221,41 @@ function formulario(idInicial){
       <p><b>Quais dados:</b> ${esc(dadosAviso)}.${usa('selfie') || usa('fotoCredencial') ? ' As fotos servem apenas para confirmar sua identidade e sua atuação como imprensa.' : ''}</p>
       <p><b>Quem vê:</b> apenas a equipe de credenciamento da FAF e a portaria, em sistema protegido por senha. Nada é publicado.</p>
       <p><b>Por quanto tempo:</b> ${usa('selfie') || usa('fotoCredencial') ? 'as fotos são apagadas automaticamente 30 dias após a sua última partida. ' : ''}Os demais dados ficam guardados pelo tempo necessário ao controle e ao histórico de credenciamento, e depois são eliminados.</p>
+      ${usa('cpf') ? '<p><b>Cadastro salvo (opcional):</b> se você marcar "Salvar meus dados", guardamos nome, contato, veículo, colete e fotos até o fim da temporada para preencher seus próximos credenciamentos. Os dados só aparecem depois de você digitar o código enviado ao seu e-mail.</p>' : ''}
       <p><b>Seus direitos:</b> pela LGPD (Lei 13.709/2018), você pode pedir acesso, correção ou exclusão dos seus dados pelo contato acima.</p>
     </details>
+    ${usa('cpf') ? `<label class="check" style="margin-top:12px"><input type="checkbox" id="salvar"><span>Salvar meus dados (nome, contato, veículo, colete e fotos) para os próximos credenciamentos desta temporada. Posso pedir a exclusão a qualquer momento.</span></label>` : ''}
     <label class="check" style="margin-top:12px"><input type="checkbox" id="ciencia"><span>Li as regras de credenciamento e o aviso de privacidade e concordo com o uso dos meus dados para este credenciamento. Sei que enviar o pedido não garante aprovação.</span></label>
     <div class="err" id="erro" role="alert"></div>
     <button class="btn cheio" id="enviar">Enviar solicitação</button>
   </form>`;
   document.getElementById('f').addEventListener('submit', enviar);
+  perfil = null;
+  if (usa('cpf')) {
+    const bloco = document.getElementById('blocoCpf'), passo = document.getElementById('passoCodigo');
+    document.getElementById('manual').onclick = () => { bloco.remove(); document.getElementById('nome').focus(); };
+    document.getElementById('btnCodigo').onclick = async () => {
+      const cpf = document.getElementById('cpfBusca').value, b = document.getElementById('btnCodigo'); b.disabled = true; passo.innerHTML = '<p class="meta">Procurando…</p>';
+      const r = await chamarPerfil({ acao: 'pedir', cpf }); b.disabled = false;
+      if (!r.ok) { passo.innerHTML = `<p class="err">${esc(r.erro)}</p>`; return; }
+      if (!r.existe) { passo.innerHTML = '<p class="meta">Não encontramos cadastro salvo para este CPF. Preencha o formulário abaixo.</p>'; const c = document.getElementById('cpf'); if (c) c.value = cpf; return; }
+      passo.innerHTML = `<p class="meta" style="margin:10px 0 0">Enviamos um código de 6 números para <b>${esc(r.emailMascarado)}</b>. Ele vale por 10 minutos.</p>
+        <div class="linha"><input type="text" id="codigo" inputmode="numeric" maxlength="6" placeholder="Código" aria-label="Código"><button type="button" class="btn" id="btnConfirmar">Confirmar</button></div>`;
+      document.getElementById('codigo').focus();
+      document.getElementById('btnConfirmar').onclick = async () => {
+        const c = document.getElementById('btnConfirmar'); c.disabled = true;
+        const v = await chamarPerfil({ acao: 'validar', cpf, codigo: document.getElementById('codigo').value }); c.disabled = false;
+        if (!v.ok) { (passo.querySelector('.err') || passo.appendChild(Object.assign(document.createElement('p'), { className: 'err' }))).textContent = v.erro; return; }
+        perfil = { token: v.token, temSelfie: v.dados.temSelfie, temCredencial: v.dados.temCredencial };
+        const pre = { nome: v.dados.nome, cpf, email: v.dados.email, email2: v.dados.email, telefone: v.dados.telefone, funcao: v.dados.funcao, veiculo: v.dados.veiculo, tipo: v.dados.tipo, associacao: v.dados.associacao };
+        for (const [k, val] of Object.entries(pre)) { const el = document.getElementById(k); if (el && val) el.value = val; }
+        if (perfil.temSelfie && document.getElementById('previa-selfie')) document.getElementById('previa-selfie').textContent = 'Foto do seu cadastro ✓';
+        if (perfil.temCredencial && document.getElementById('previa-credencial')) document.getElementById('previa-credencial').textContent = 'Foto do seu cadastro ✓';
+        const s = document.getElementById('salvar'); if (s) s.checked = true;
+        bloco.innerHTML = '<p class="ok" style="margin:0">Dados carregados do seu cadastro. Confira e ajuste se precisar.</p>';
+      };
+    };
+  }
   document.querySelectorAll('input[type=file]').forEach(i => i.onchange = e => { const a = e.target.files[0]; if (a) prepararFoto(a, i.id.replace('arq-', '')); });
   scrollTo(0,0);
 }
@@ -231,12 +268,12 @@ function enviar(ev){
   if(!ids.length) return erro('Escolha pelo menos uma partida.');
   if(!v('nome')) return erro('Preencha o nome completo.');
   for (const c of ['cpf', 'telefone', 'funcao', 'veiculo', 'tipo', 'associacao']) if (usa(c) && !v(c)) return erro(`Preencha: ${ROTULOS[c]}.`);
-  if(usa('selfie') && !fotos.selfie) return erro('Adicione uma foto do rosto.');
-  if(usa('fotoCredencial') && !fotos.credencial) return erro('Adicione a foto da credencial de associação.');
+  if(usa('selfie') && !fotos.selfie && !(perfil && perfil.temSelfie)) return erro('Adicione uma foto do rosto.');
+  if(usa('fotoCredencial') && !fotos.credencial && !(perfil && perfil.temCredencial)) return erro('Adicione a foto da credencial de associação.');
   if(v('email').toLowerCase() !== v('email2').toLowerCase()) return erro('Os dois e-mails estão diferentes.');
   if(!document.getElementById('ciencia').checked) return erro('Marque a ciência das regras e do aviso de privacidade.');
   const btn = document.getElementById('enviar'); btn.disabled = true; btn.textContent = 'Enviando…'; erro('');
-  const dados = {nome:v('nome'), cpf:v('cpf'), email:v('email'), telefone:v('telefone'), funcao:v('funcao'), veiculo:v('veiculo'), tipo:v('tipo'), associacao:v('associacao'), ciencia: true, partidas: ids, foto: fotos.selfie, fotoCredencial: fotos.credencial};
+  const dados = {nome:v('nome'), cpf:v('cpf'), email:v('email'), telefone:v('telefone'), funcao:v('funcao'), veiculo:v('veiculo'), tipo:v('tipo'), associacao:v('associacao'), ciencia: true, partidas: ids, foto: fotos.selfie, fotoCredencial: fotos.credencial, perfilToken: perfil ? perfil.token : '', salvarPerfil: !!(document.getElementById('salvar') || {}).checked};
   google.script.run
     .withSuccessHandler(r => {
       if(!r.ok){ btn.disabled = false; btn.textContent = 'Enviar solicitação'; return erro(r.erro); }
