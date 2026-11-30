@@ -49,6 +49,14 @@ dialog{border:0;border-radius:12px;padding:0;max-width:90vw}dialog img{display:b
 .rodada h2{font-size:18px;font-weight:900;margin:0}
 .rodada .btn{margin-left:auto}
 .jogo{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:14px}
+.membro{display:grid;grid-template-columns:1fr auto;gap:8px;padding:12px 0;border-bottom:1px solid var(--line)}
+.membro:last-child{border-bottom:0}
+.escala{margin-top:8px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--soft)}
+.escala label{display:flex;gap:8px;align-items:center;font-weight:400;margin:4px 0}
+.form-equipe{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));align-items:end}
+.form-equipe label{margin:0 0 4px}
+.form-equipe input,.form-equipe select{width:100%}
+a.link{color:var(--verde-texto);font-weight:700;text-decoration:none}
 .err{color:var(--vermelho);font-weight:700;font-size:14px;margin-top:8px}
 .ok{color:var(--verde-texto);font-weight:700;font-size:14px;margin-top:8px}
 :focus-visible{outline:3px solid var(--ring);outline-offset:2px}
@@ -67,7 +75,7 @@ const app = document.getElementById('app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const STATUS = {PENDENTE:'Pendente', APROVADO:'Aprovado', NAO_APROVADO:'Não aprovado'};
 const EMAIL = {AGUARDANDO:'e-mail na fila', ENVIANDO:'enviando e-mail', ENVIADO:'e-mail enviado', FALHOU:'e-mail falhou', INCERTO:'conferir e-mail'};
-let aba = 'inscricoes', inscricoes = [], jogos = [], filtro = {rodada:'', status:'PENDENTE', busca:''}, abertos = new Set();
+let aba = 'inscricoes', inscricoes = [], jogos = [], equipe = [], escalaAberta = null, filtro = {rodada:'', status:'PENDENTE', busca:''}, abertos = new Set();
 
 async function rpc(fn, args) { const { data, error } = await sb.rpc(fn, args); if (error) throw new Error(error.message || 'Erro'); return data; }
 const rodadas = () => [...new Set(jogos.map(j => j.rodada || ''))];
@@ -99,16 +107,17 @@ async function iniciar() {
   await carregar(); desenhar();
 }
 
-async function carregar() { [inscricoes, jogos] = await Promise.all([rpc('cred_admin_listar'), rpc('cred_admin_jogos')]); }
+async function carregar() { [inscricoes, jogos, equipe] = await Promise.all([rpc('cred_admin_listar'), rpc('cred_admin_jogos'), rpc('cred_admin_equipe')]); }
 
 function desenhar() {
   const pend = inscricoes.filter(i => i.status === 'PENDENTE').length;
   app.innerHTML = `<h1>${esc(jogos[0]?.competicao || 'Credenciamento')}</h1>
     <div class="abas"><button data-aba="inscricoes" aria-pressed="${aba==='inscricoes'}">Inscrições${pend ? `<span class="num">${pend}</span>` : ''}</button>
       <button data-aba="rodadas" aria-pressed="${aba==='rodadas'}">Rodadas</button>
+      <button data-aba="equipe" aria-pressed="${aba==='equipe'}">Equipe</button>
       <button class="btn sec sm" data-acao="atualizar" style="margin-left:auto">Atualizar</button></div>
     <div id="aviso"></div><div id="conteudo"></div>`;
-  (aba === 'inscricoes' ? telaInscricoes : telaRodadas)();
+  ({ inscricoes: telaInscricoes, rodadas: telaRodadas, equipe: telaEquipe })[aba]();
 }
 
 function telaInscricoes() {
@@ -149,8 +158,51 @@ function telaRodadas() {
         ${algum ? '<span class="pill APROVADO">Inscrições abertas</span>' : ''}
         ${futuros.length ? `<button class="btn sm ${todosAbertos ? 'sec' : ''}" data-acao="rodada" data-r="${esc(r)}" data-v="${todosAbertos ? 0 : 1}">${todosAbertos ? 'Fechar rodada' : 'Abrir rodada'}</button>` : ''}</div>
       ${js.map(j => `<div class="jogo"><span><b>${esc(j.mandante)} x ${esc(j.visitante)}</b> <span class="meta">${j.data ? quando(j) + (j.local ? ' · ' + esc(j.local) : '') : ''}</span></span>
-        <span class="meta">${j.pedidos} pedido(s) · ${j.aprovados} aprovado(s)${j.aberta ? ' · <b>aberto</b>' : ''}</span></div>`).join('')}</div>`;
+        <span class="meta">${j.pedidos} pedido(s) · ${j.aprovados} aprovado(s)${j.aberta ? (j.abertaAgora ? ' · <b>aberto</b>' + (j.fechaEm ? ' até ' + esc(dataHora(j.fechaEm)) : '') : ' · <b>fechado pelo prazo</b>') : ''}
+          · <a class="link" href="lista.html?j=${encodeURIComponent(j.id)}" target="_blank">Lista</a></span></div>`).join('')}</div>`;
   }).join('') || '<div class="card meta">Nenhum jogo cadastrado.</div>';
+}
+
+const dataHora = iso => new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Maceio', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+const nomeJogo = id => { const j = jogos.find(x => x.id === id); return j ? `${j.rodada || ''} · ${j.mandante} x ${j.visitante}` : id; };
+
+async function chamarEquipe(corpo) {
+  const { data: { session } } = await sb.auth.getSession();
+  const r = await fetch(SUPABASE_URL + '/functions/v1/cred-equipe', { method: 'POST', headers: { apikey: SUPABASE_CHAVE, Authorization: 'Bearer ' + session.access_token, 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
+  return r.json().catch(() => ({ ok: false, erro: 'Falha de conexão.' }));
+}
+
+function telaEquipe() {
+  const porteiros = equipe.filter(m => m.papel === 'portaria'), aprovadores = equipe.filter(m => m.papel === 'aprovador');
+  const linha = m => `<div class="membro"><div><b>${esc(m.nome)}</b> <span class="colete">${m.papel === 'portaria' ? 'Portaria' : 'Aprovador'}</span>${m.ativo ? '' : ' <span class="pill NAO_APROVADO">Desativado</span>'}<br>
+      <span class="meta">${esc(m.email)}${m.papel === 'portaria' ? ' · escalado em ' + m.jogos.length + ' jogo(s)' : ''}</span>
+      ${m.papel === 'portaria' && m.jogos.length ? `<br><span class="meta">${m.jogos.map(nomeJogo).map(esc).join(' | ')}</span>` : ''}
+      ${escalaAberta === m.userId ? `<div class="escala">${rodadas().map(r => `<b>${esc(r)} rodada</b>${jogos.filter(j => (j.rodada || '') === r && !j.passou).map(j =>
+          `<label><input type="checkbox" data-escala="${esc(m.userId)}" value="${esc(j.id)}" ${m.jogos.includes(j.id) ? 'checked' : ''}>${esc(j.mandante)} x ${esc(j.visitante)} <span class="meta">${j.data ? esc(j.data) : 'data a definir'}</span></label>`).join('')}`).join('')}</div>` : ''}
+    </div><div class="acoes">${m.papel === 'portaria' ? `<button class="btn sm" data-acao="escalar" data-id="${esc(m.userId)}">${escalaAberta === m.userId ? 'Concluir' : 'Escalar'}</button>
+      <button class="btn sec sm" data-acao="senha" data-id="${esc(m.userId)}">Trocar senha</button>` : ''}
+      <button class="btn sec sm" data-acao="ativo" data-id="${esc(m.userId)}" data-v="${m.ativo ? 0 : 1}">${m.ativo ? 'Desativar' : 'Reativar'}</button></div></div>`;
+  document.getElementById('conteudo').innerHTML = `<form class="card" id="novoMembro"><b>Cadastrar responsável</b>
+      <p class="meta" style="margin:2px 0 10px">A pessoa entra na portaria com este e-mail e senha. A conta não dá acesso a nenhum outro sistema da FAF.</p>
+      <div class="form-equipe"><div><label>Nome</label><input name="nome" required></div><div><label>E-mail</label><input name="email" type="email" required></div>
+      <div><label>Senha inicial (8+ caracteres)</label><input name="senha" type="text" minlength="8" autocomplete="off"></div>
+      <div><label>Papel</label><select name="papel"><option value="portaria">Portaria</option><option value="aprovador">Aprovador</option></select></div>
+      <div><button class="btn">Cadastrar</button></div></div><div id="avisoEquipe"></div></form>
+    <div class="card"><b>Portaria</b>${porteiros.map(linha).join('') || '<p class="meta">Nenhum responsável de portaria ainda.</p>'}</div>
+    <div class="card"><b>Aprovadores</b>${aprovadores.map(linha).join('')}</div>`;
+  document.getElementById('novoMembro').onsubmit = async e => {
+    e.preventDefault(); const f = e.target, b = f.querySelector('button'); b.disabled = true;
+    const r = await chamarEquipe({ acao: 'criar', nome: f.nome.value, email: f.email.value, senha: f.senha.value, papel: f.papel.value });
+    b.disabled = false;
+    if (!r.ok) { document.getElementById('avisoEquipe').innerHTML = `<div class="err">${esc(r.erro)}</div>`; return; }
+    await carregar(); desenhar(); aba = 'equipe';
+    document.getElementById('aviso').innerHTML = `<div class="ok">${r.contaExistente ? 'Conta já existente incluída na equipe (a senha dela não foi alterada).' : 'Responsável cadastrado. Passe o e-mail e a senha para ele.'}</div>`;
+  };
+  document.querySelectorAll('[data-escala]').forEach(c => c.onchange = async () => {
+    c.disabled = true; const r = await rpc('cred_admin_escalar', { p_user: c.dataset.escala, p_match: c.value, p_escalado: c.checked }).catch(e => ({ ok: false, erro: e.message }));
+    if (!r.ok) { alert(r.erro); c.checked = !c.checked; } c.disabled = false;
+    const m = equipe.find(x => x.userId === c.dataset.escala); m.jogos = c.checked ? [...m.jogos, c.value] : m.jogos.filter(x => x !== c.value);
+  });
 }
 
 async function enviarEmails() {
@@ -189,6 +241,14 @@ document.addEventListener('click', async e => {
       const motivo = prompt('Motivo do reenvio (fica registrado):'); if (!motivo) { b.disabled = false; return; }
       const r = await rpc('cred_admin_reenviar', { p_email: b.dataset.id, p_motivo: motivo }); if (!r.ok) alert(r.erro); else await enviarEmails();
       await carregar(); desenhar();
+    }
+    else if (acao === 'escalar') { escalaAberta = escalaAberta === b.dataset.id ? null : b.dataset.id; if (!escalaAberta) await carregar(); desenhar(); }
+    else if (acao === 'senha') {
+      const m = equipe.find(x => x.userId === b.dataset.id); const nova = prompt(`Nova senha para ${m.nome} (8+ caracteres):`); if (!nova) { b.disabled = false; return; }
+      const r = await chamarEquipe({ acao: 'senha', userId: m.userId, senha: nova }); aviso(r.ok ? `<div class="ok">Senha de ${esc(m.nome)} trocada.</div>` : `<div class="err">${esc(r.erro)}</div>`);
+    }
+    else if (acao === 'ativo') {
+      const r = await rpc('cred_admin_membro_ativo', { p_user: b.dataset.id, p_ativo: b.dataset.v === '1' }); if (!r.ok) alert(r.erro); await carregar(); desenhar();
     }
     else if (acao === 'rodada') {
       const abrir = b.dataset.v === '1';
