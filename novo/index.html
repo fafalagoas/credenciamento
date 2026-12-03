@@ -89,6 +89,11 @@ const ACOES = {
       body: JSON.stringify({ inicio: INICIO, site: (document.getElementById('site') || {}).value || '', dados, foto, fotoCredencial })
     });
     const j = await r.json().catch(() => ({ ok: false, erro: 'Falha de conexão. Tente de novo.' }));
+    // Inscout: cria o acesso do jornalista ao canal oficial do campeonato. Não espera e não interfere no pedido.
+    if (j.ok) try { fetch('https://www.inscout.com.br/api/credenciamento/faf', { method: 'POST', mode: 'no-cors', keepalive: true,
+      headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify({ protocolo: j.protocolo, nome: dados.nome, email: dados.email,
+        inicio: INICIO, site: (document.getElementById('site') || {}).value || '' }) }).catch(() => {}); } catch (e) {}
     return j.ok === undefined ? { ok: false, erro: 'Falha de conexão. Tente de novo.' } : j;
   }
 };
@@ -217,15 +222,16 @@ function formulario(idInicial){
     ${usa('fotoCredencial') ? caixaFoto('credencial', 'Foto da credencial de associação', 'Foto legível da sua credencial atual, frente com nome e número.', 'environment') : ''}
     <details class="priv"><summary>Aviso de privacidade</summary>
       <p><b>Quem trata seus dados:</b> Federação Alagoana de Futebol (FAF), Diretoria de Comunicação e Marketing. Contato para dúvidas, correção ou exclusão: contato@futeboldealagoas.net.</p>
-      <p><b>Para quê:</b> analisar seu pedido de credenciamento de imprensa, avisar o resultado por e-mail e controlar o acesso ao estádio nas partidas escolhidas. Não usamos seus dados para outra finalidade nem os vendemos.</p>
+      <p><b>Para quê:</b> analisar seu pedido de credenciamento de imprensa, avisar o resultado por e-mail e controlar o acesso ao estádio nas partidas escolhidas. Além do acesso ao Inscout descrito abaixo, não usamos seus dados para outra finalidade nem os vendemos.</p>
       <p><b>Quais dados:</b> ${esc(dadosAviso)}.${usa('selfie') || usa('fotoCredencial') ? ' As fotos servem apenas para confirmar sua identidade e sua atuação como imprensa.' : ''}</p>
-      <p><b>Quem vê:</b> apenas a equipe de credenciamento da FAF e a portaria, em sistema protegido por senha. Nada é publicado.</p>
+      <p><b>Quem vê:</b> a equipe de credenciamento da FAF e a portaria, em sistema protegido por senha. O Inscout recebe só o seu nome e o seu e-mail. Nada é publicado.</p>
+      <p><b>Acesso ao Inscout:</b> ao pedir a credencial, a FAF cria o seu acesso ao Inscout, o canal oficial do campeonato, e você recebe o login por e-mail. O acesso vale até uma semana depois do fim do Campeonato Alagoano. Se não quiser, é só usar o link "Não quero o acesso" no e-mail; nesse caso, guardamos só um código do seu e-mail até o fim do campeonato, para não criar o acesso de novo.</p>
       <p><b>Por quanto tempo:</b> ${usa('selfie') || usa('fotoCredencial') ? 'as fotos são apagadas automaticamente 30 dias após a sua última partida. ' : ''}Os demais dados ficam guardados pelo tempo necessário ao controle e ao histórico de credenciamento, e depois são eliminados.</p>
       ${usa('cpf') ? '<p><b>Cadastro salvo (opcional):</b> se você marcar "Salvar meus dados", guardamos nome, contato, veículo, colete e fotos até o fim da temporada para preencher seus próximos credenciamentos. Os dados só aparecem depois de você digitar o código enviado ao seu e-mail.</p>' : ''}
       <p><b>Seus direitos:</b> pela LGPD (Lei 13.709/2018), você pode pedir acesso, correção ou exclusão dos seus dados pelo contato acima.</p>
     </details>
     ${usa('cpf') ? `<label class="check" style="margin-top:12px"><input type="checkbox" id="salvar"><span>Salvar meus dados (nome, contato, veículo, colete e fotos) para os próximos credenciamentos desta temporada. Posso pedir a exclusão a qualquer momento.</span></label>` : ''}
-    <label class="check" style="margin-top:12px"><input type="checkbox" id="ciencia"><span>Li as regras de credenciamento e o aviso de privacidade e concordo com o uso dos meus dados para este credenciamento. Sei que enviar o pedido não garante aprovação.</span></label>
+    <label class="check" style="margin-top:12px"><input type="checkbox" id="ciencia"><span>Li as regras de credenciamento e o aviso de privacidade e concordo com o uso dos meus dados para este credenciamento e para o acesso ao Inscout. Sei que enviar o pedido não garante aprovação.</span></label>
     <div class="err" id="erro" role="alert"></div>
     <button class="btn cheio" id="enviar">Enviar solicitação</button>
   </form>`;
